@@ -92,10 +92,30 @@ flowchart LR
 
 ## MQTT 인터페이스
 
-| 방향 | Topic | Payload | 동작 |
-| --- | --- | --- | --- |
-| Publish | `elevator/status` | `{"temperature":25.3,"unit":"C","current_floor":1,"emergency":0}` | 온도·현재 층·비상 상태 전송 |
-| Subscribe | `elevator/control/call` | `{"floor":3}` | 1~3층 원격 호출 등록 |
+### 상태 전송 (Publish)
+
+- **Topic:** `elevator/status`
+- **동작:** 온도, 현재 층, 비상 상태를 전송합니다.
+
+```json
+{
+  "temperature": 25.3,
+  "unit": "C",
+  "current_floor": 1,
+  "emergency": 0
+}
+```
+
+### 원격 호출 (Subscribe)
+
+- **Topic:** `elevator/control/call`
+- **동작:** `floor` 값 1~3의 원격 호출을 등록합니다.
+
+```json
+{
+  "floor": 3
+}
+```
 
 ESP-01은 MQTT 연결·구독·전송 상태를 순차 처리합니다. Wi-Fi 자격 증명은 공개 저장소에 넣지 않고 아래 개인 설정 파일로 분리합니다.
 
