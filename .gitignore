@@ -1,0 +1,7 @@
+/build/
+/mx.scratch/
+/.settings/
+
+# Local Wi-Fi credentials. Copy wifi_config_private.example.h, rename it to
+# wifi_config_private.h, and set the values for the board being used.
+/Core/Inc/wifi_config_private.h

@@ -1,0 +1,305 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>스마트 홈 - 엘리베이터 호출</title>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #f5f7fb;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        body.emergency-active {
+            background-color: #fff1f2;
+            animation: emergencyScreenPulse 1.2s infinite;
+        }
+        .app-container {
+            width: 100%;
+            max-width: 420px;
+            background: white;
+            border-radius: 24px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+            box-sizing: border-box;
+            margin-top: 20px;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .header h1 {
+            font-size: 1.4rem;
+            color: #1e293b;
+            margin: 0 0 5px 0;
+        }
+        .header p {
+            font-size: 0.85rem;
+            color: #94a3b8;
+            margin: 0;
+        }
+        /* 상단 온도 카드 스타일 */
+        .info-card {
+            background: linear-gradient(135deg, #6366f1, #4f46e5);
+            border-radius: 16px;
+            padding: 20px;
+            color: white;
+            text-align: center;
+            margin-bottom: 15px;
+        }
+        .info-card.emergency {
+            background: linear-gradient(135deg, #dc2626, #991b1b);
+            animation: emergencyCardPulse 0.8s infinite;
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.18), 0 14px 34px rgba(153, 27, 27, 0.28);
+        }
+        .emergency-banner {
+            display: none;
+            background: #991b1b;
+            color: white;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 15px;
+            font-size: 0.95rem;
+            font-weight: 800;
+            text-align: center;
+            letter-spacing: 0;
+            box-shadow: 0 10px 24px rgba(153, 27, 27, 0.24);
+        }
+        .emergency-banner.active {
+            display: block;
+            animation: emergencyBannerFlash 0.8s infinite;
+        }
+        /* 현재 층수 디스플레이 카드 스타일 */
+        .floor-card {
+            background: linear-gradient(135deg, #0ea5e9, #0284c7);
+            border-radius: 16px;
+            padding: 20px;
+            color: white;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .info-card .label, .floor-card .label {
+            font-size: 0.85rem;
+            opacity: 0.8;
+        }
+        .info-card .value, .floor-card .value {
+            font-size: 2.8rem;
+            font-weight: 700;
+            margin: 5px 0;
+        }
+        /* 3개의 버튼이 1열 균등 배치되도록 grid 구조 설정 */
+        .btn-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .btn-call {
+            background-color: #f1f5f9;
+            color: #334155;
+            border: 2px solid transparent;
+            padding: 20px 10px;
+            border-radius: 16px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .btn-call:hover {
+            background-color: #e2e8f0;
+        }
+        .btn-call:active {
+            transform: scale(0.98);
+        }
+        .btn-call.active {
+            background-color: #e0e7ff;
+            border-color: #6366f1;
+            color: #4f46e5;
+            animation: pulse 2s infinite;
+        }
+        /* 2층 전용 RFID 보안구역 비활성화(Disabled) 스타일 */
+        .btn-call.disabled {
+            background-color: #cbd5e1;
+            color: #64748b;
+            cursor: not-allowed; /* 마우스 오버 시 금지 표식 제공 */
+            opacity: 0.55;
+            border: 2px dashed #94a3b8;
+        }
+        .btn-call.disabled:hover {
+            background-color: #cbd5e1;
+            transform: none;
+        }
+        .btn-call.disabled:active {
+            transform: none;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.7; }
+            100% { opacity: 1; }
+        }
+        @keyframes emergencyScreenPulse {
+            0%, 100% { background-color: #fff1f2; }
+            50% { background-color: #ffe4e6; }
+        }
+        @keyframes emergencyCardPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+        }
+        @keyframes emergencyBannerFlash {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.72; }
+        }
+        .status-bar {
+            text-align: center;
+            font-size: 0.8rem;
+            color: #64748b;
+            border-top: 1px solid #f1f5f9;
+            padding-top: 15px;
+        }
+        .dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #ef4444;
+            margin-right: 5px;
+        }
+        .dot.connected { background-color: #22c55e; }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <div class="header">
+            <h1>우리집 엘리베이터 호출</h1>
+            <p>단지 내 복도 환경 및 원격 제어</p>
+        </div>
+
+        <div class="emergency-banner" id="emergency-banner">비상 상황이 감지되었습니다</div>
+
+        <div class="info-card" id="temp-card">
+            <div class="label">엘리베이터 내부 온도</div>
+            <div class="value"><span id="temp-display">--.-</span>°C</div>
+            <div style="font-size: 0.75rem; opacity: 0.7;">쾌적한 상태 유지 중</div>
+        </div>
+
+        <div class="floor-card">
+            <div class="label">엘리베이터 현재 층수</div>
+            <div class="value"><span id="floor-display">-</span>F</div>
+            <div style="font-size: 0.75rem; opacity: 0.7;">실시간 모니터링 중</div>
+        </div>
+
+        <div class="btn-grid">
+            <button class="btn-call" id="btn-f1" onclick="requestCall(1)">1층 호출</button>
+            <button class="btn-call disabled" id="btn-f2" onclick="requestCall(2)">2층 (보안)</button>
+            <button class="btn-call" id="btn-f3" onclick="requestCall(3)">3층 호출</button>
+        </div>
+
+        <div class="status-bar">
+            <span id="status-dot" class="dot"></span>
+            <span id="status-text">서버 연결 확인 중...</span>
+        </div>
+    </div>
+
+    <script>
+        // 공통 EMQX 퍼블릭 웹소켓 보안(wss) 브로커 주소 커넥션 생성
+        const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+            clientId: 'user_client_' + Math.random().toString(16).substr(2, 8)
+        });
+
+        // 브로커 세션 연결 완료 처리 핸들러
+        client.on('connect', () => {
+            document.getElementById('status-dot').className = 'dot connected';
+            document.getElementById('status-text').innerText = '실시간 연결됨';
+            
+            // STM32 하드웨어 모듈과 주소를 일치시켜 elevator/status 토픽 구독
+            client.subscribe('elevator/status');
+        });
+
+        client.on('close', () => {
+            setEmergencyVisual(false, false);
+            document.getElementById('status-dot').className = 'dot';
+            document.getElementById('status-text').innerText = '연결 무효화됨';
+        });
+        function setEmergencyVisual(isEmergency, isHighTemperature) {
+            const bannerText = isHighTemperature
+                ? '비상 상황: 온도가 50°C 이상입니다'
+                : '비상 상황: 비상 버튼이 눌렸습니다';
+            document.body.classList.toggle('emergency-active', isEmergency);
+            document.getElementById('temp-card').classList.toggle('emergency', isEmergency);
+            document.getElementById('emergency-banner').classList.toggle('active', isEmergency);
+            document.getElementById('emergency-banner').innerText = bannerText;
+            if (isEmergency) {
+                document.getElementById('status-text').innerText = isHighTemperature ? '비상 상황: 고온 감지' : '비상 상황: 버튼 작동';
+                document.getElementById('status-dot').className = 'dot';
+            } else if (client.connected) {
+                document.getElementById('status-text').innerText = '실시간 연결됨';
+                document.getElementById('status-dot').className = 'dot connected';
+            }
+        }
+
+        // 실시간 인바운드 패킷 스트림 처리
+        client.on('message', (topic, message) => {
+            if(topic === 'elevator/status') {
+                try {
+                    const data = JSON.parse(message.toString());
+                    
+                    // 온도 정보 렌더링 동기화
+                    if(data.temperature !== undefined) {
+                        document.getElementById('temp-display').innerText = parseFloat(data.temperature).toFixed(1);
+                        const tempValue = parseFloat(data.temperature);
+                        const isHighTemperature = tempValue >= 50;
+                        const isEmergency = isHighTemperature || Number(data.emergency) === 1;
+                        setEmergencyVisual(isEmergency, isHighTemperature);
+                    }
+                    
+                    // 현재 층수 정보 렌더링 동기화
+                    if(data.current_floor !== undefined) {
+                        document.getElementById('floor-display').innerText = data.current_floor;
+                    }
+                } catch(e) { 
+                    console.error("Inbound JSON Parse Error:", e); 
+                }
+            }
+        });
+
+        // 원격 층별 제어 명령 전송 함수
+        function requestCall(floor) {
+            // 💡 2층 호출 버튼 클릭 시 하드웨어 전송을 사전에 차단하고 알림을 띄우는 가드 레이어
+            if (floor === 2) {
+                alert("2층은 RFID 카드 보안 구역입니다. 외부 원격 호출이 제한됩니다.");
+                return; 
+            }
+
+            const payload = JSON.stringify({ floor: floor, action: "call" });
+            
+            // 시각적 활성화 피드백 초기화
+            document.querySelectorAll('.btn-call').forEach(btn => btn.classList.remove('active'));
+            
+            if (client.connected) {
+                // 제어 통신 토픽 규격 발행 시퀀스 가동
+                client.publish('elevator/control/call', payload, { qos: 0 }, (err) => {
+                    if(!err) {
+                        // 전송 성공 시 해당 버튼 애니메이션 효과 활성화
+                        document.getElementById(`btn-f${floor}`).classList.add('active');
+                        
+                        // 하드웨어 가상 구동 시차(5초) 후 시각 피드백 해제
+                        setTimeout(() => {
+                            document.getElementById(`btn-f${floor}`).classList.remove('active');
+                        }, 5000);
+                    }
+                });
+            } else {
+                alert("네트워크 연결 상태가 불안정하여 명령을 전송할 수 없습니다.");
+            }
+        }
+    </script>
+</body>
+</html>
+
+
